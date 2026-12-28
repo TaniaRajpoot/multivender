@@ -5,11 +5,12 @@ const catchAsyncError = require("../middleware/catchAsyncErrors");
 const router = express.Router();
 const Order = require("../model/order");
 const Product = require("../model/product");
-const Shop = require("../model/shop");
 const Event = require("../model/event");
 const UsedPayment = require("../model/usedPayment");
 const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
 const { isAuthenticated, isAdmin, isSeller } = require("../middleware/auth");
+const { publicOrder } = require("../utils/publicFields");
+const { changeBalance } = require("../utils/balance");
 const {
   priceCart,
   checkShownPrice,
@@ -79,14 +80,38 @@ async function getCardPayment(paymentId, cart) {
   return payment;
 }
 
+const STATUSES = [
+  "Processing",
+  "Transferred to delivery partner",
+  "Shipping",
+  "Received",
+  "On the way",
+  "Delivered",
+];
+
+// What the shop keeps after the 10% service charge
+const shopShare = (order) => order.totalPrice * 0.9;
+
+const isShopOrder = (order, shop) =>
+  order.cart.length > 0 && order.cart.every((item) => String(item.shopId) === String(shop._id));
+
 //create Order (User)
 router.post(
   "/create-order",
+  isAuthenticated,
   catchAsyncError(async (req, res, next) => {
     let claimedPayment = null;
     const orders = [];
     try {
-      const { cart, couponCode, shippingAddress, user, totalPrice } = req.body;
+      const { cart, couponCode, shippingAddress, totalPrice } = req.body;
+      // Always the customer who is logged in
+      const user = {
+        _id: String(req.user._id),
+        name: req.user.name,
+        email: req.user.email,
+        phoneNumber: req.user.phoneNumber,
+        avatar: req.user.toObject().avatar,
+      };
       const isCash = req.body.paymentInfo?.type === "Cash On Delivery";
 
       const priced = await priceCart(cart, couponCode, !isCash);
@@ -159,7 +184,7 @@ router.get(
       }
       res.status(200).json({
         success: true,
-        orders,
+        orders: orders.map(publicOrder),
       });
     } catch (error) {
       return next(new ErrorHandler(error.message, 500));
@@ -208,36 +233,50 @@ router.put(
   isSeller,
   catchAsyncError(async (req, res, next) => {
     try {
+      const { status } = req.body;
       const order = await Order.findById(req.params.id);
 
       if (!order) {
         return next(new ErrorHandler("Order Not Found", 400));
       }
 
-      // Helper function to update seller balance
-      async function updateSellerInfo(amount) {
-        const seller = await Shop.findById(req.seller._id);
-        if (seller) {
-          seller.availableBalance = (seller.availableBalance || 0) + amount;
-          await seller.save();
-        }
+      if (!isShopOrder(order, req.seller)) {
+        return next(new ErrorHandler("You can only update your own shop's orders", 403));
       }
 
-      // Update seller balance when delivered
-      if (req.body.status === "Delivered") {
-        order.deliveredAt = Date.now();
-        order.paymentInfo.status = "succeeded";
-        const serviceCharge = order.totalPrice * 0.1;
-        const sellerAmount = order.totalPrice - serviceCharge;
-        await updateSellerInfo(sellerAmount);
+      // Orders only move forward, and stop at Delivered
+      const from = STATUSES.indexOf(order.status);
+      const to = STATUSES.indexOf(status);
+      if (from === -1 || order.status === "Delivered" || to < from) {
+        return next(
+          new ErrorHandler(`An order that is "${order.status}" can't be changed to "${status}"`, 400)
+        );
       }
 
-      order.status = req.body.status;
-      await order.save({ validateBeforeSave: false });
+      const changes = { status };
+      if (status === "Delivered") {
+        changes.deliveredAt = Date.now();
+        changes["paymentInfo.status"] = "succeeded";
+      }
+
+      // Only works if nobody changed the order in the meantime, so the shop
+      // can't be paid twice for the same delivery
+      const updated = await Order.findOneAndUpdate(
+        { _id: order._id, status: order.status },
+        changes,
+        { new: true }
+      );
+      if (!updated) {
+        return next(new ErrorHandler("This order was just changed. Please reload the page.", 409));
+      }
+
+      if (status === "Delivered") {
+        await changeBalance(req.seller._id, shopShare(updated));
+      }
 
       res.status(200).json({
         success: true,
-        order,
+        order: updated,
       });
     } catch (error) {
       return next(new ErrorHandler(error.message, 500));
@@ -291,29 +330,28 @@ router.put(
         return next(new ErrorHandler("Order not found", 400));
       }
 
-      // Helper function to update seller balance (deduct refunded amount)
-      async function updateSellerBalance(amount) {
-        const seller = await Shop.findById(req.seller._id);
-        if (seller) {
-          seller.availableBalance = (seller.availableBalance || 0) - amount;
-          await seller.save();
-        }
+      if (!isShopOrder(order, req.seller)) {
+        return next(new ErrorHandler("You can only refund your own shop's orders", 403));
       }
 
-      // Update product stock if refund is successful
-      if (req.body.status === "Refund Success") {
-        for (const item of order.cart) {
-          await restoreInventoryOnRefund(item._id, item.qty);
-        }
-
-        // Deduct the refunded amount from seller's balance
-        const serviceCharge = order.totalPrice * 0.1;
-        const sellerAmount = order.totalPrice - serviceCharge;
-        await updateSellerBalance(sellerAmount);
+      if (req.body.status !== "Refund Success") {
+        return next(new ErrorHandler('Choose "Refund Success" to accept this refund', 400));
       }
 
-      order.status = req.body.status;
-      await order.save();
+      // Only works once, so stock and balance can't be changed twice
+      const refunded = await Order.findOneAndUpdate(
+        { _id: order._id, status: "Processing refund" },
+        { status: "Refund Success" },
+        { new: true }
+      );
+      if (!refunded) {
+        return next(new ErrorHandler("This order has no refund waiting", 400));
+      }
+
+      for (const item of refunded.cart) {
+        await restoreInventoryOnRefund(item._id, item.qty);
+      }
+      await changeBalance(req.seller._id, -shopShare(refunded));
 
       res.status(200).json({
         success: true,

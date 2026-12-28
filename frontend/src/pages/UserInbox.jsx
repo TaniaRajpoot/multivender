@@ -113,7 +113,7 @@ const UserInboxPage = () => {
     const getMessage = async () => {
       if (!currentChat) return;
       try {
-        const response = await axios.get(`${server}/messages/get-all-messages/${currentChat._id}`);
+        const response = await axios.get(`${server}/messages/get-all-messages/${currentChat._id}`, { withCredentials: true });
         setMessages(response.data.messages);
       } catch (error) {
         console.log(error);
@@ -140,7 +140,7 @@ const UserInboxPage = () => {
         text: newMessage,
         conversationId: currentChat._id,
         images: images || null,
-      });
+      }, { withCredentials: true });
       setMessages([...messages, res.data.message]);
       setNewMessage("");
       setImages(null);
@@ -149,7 +149,7 @@ const UserInboxPage = () => {
       await axios.put(`${server}/conversation/update-last-message/${currentChat._id}`, {
         lastMessage: lastMsg,
         lastMessageId: user._id,
-      });
+      }, { withCredentials: true });
       socketId.emit("updateLastMessage", { lastMessage: lastMsg, lastMessageId: user._id });
       setConversations((prev) =>
         prev.map((conv) => (conv._id === currentChat._id ? { ...conv, lastMessage: lastMsg, lastMessageId: user._id } : conv))

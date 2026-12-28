@@ -95,7 +95,7 @@ const DashboardMessages = () => {
     const getMessages = async () => {
       if (!currentChat?._id) return;
       try {
-        const res = await axios.get(`${server}/messages/get-all-messages/${currentChat._id}`);
+        const res = await axios.get(`${server}/messages/get-all-messages/${currentChat._id}`, { withCredentials: true });
         setMessages(res.data.messages);
       } catch (error) { }
     };
@@ -120,7 +120,7 @@ const DashboardMessages = () => {
         text: newMessage,
         conversationId: currentChat._id,
         images: images || null,
-      });
+      }, { withCredentials: true });
       setMessages([...messages, res.data.message]);
       setNewMessage("");
       setImages(null);
@@ -129,7 +129,7 @@ const DashboardMessages = () => {
       await axios.put(`${server}/conversation/update-last-message/${currentChat._id}`, {
         lastMessage: lastMsg,
         lastMessageId: seller._id,
-      });
+      }, { withCredentials: true });
       socket.emit("updateLastMessage", { lastMessage: lastMsg, lastMessageId: seller._id });
       setConversations((prev) =>
         prev.map((conv) => (conv._id === currentChat._id ? { ...conv, lastMessage: lastMsg, lastMessageId: seller._id } : conv))

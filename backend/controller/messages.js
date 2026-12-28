@@ -4,15 +4,20 @@ const Messages = require("../model/messages");
 const ErrorHandler = require("../utils/ErrorHandler");
 const catchAsyncError = require("../middleware/catchAsyncErrors");
 const cloudinary = require("../config/cloudinary");
+const { isUserOrSeller } = require("../middleware/auth");
+const { findOwnChat } = require("../utils/chat");
 
 // Create new message
 router.post(
   "/create-new-message",
+  isUserOrSeller,
   catchAsyncError(async (req, res, next) => {
     try {
    
    
       const { sender, text, conversationId, images } = req.body;
+      await findOwnChat(req, conversationId, sender ?? "");
+
       let imageData;
 
       if (images) {
@@ -41,7 +46,7 @@ router.post(
         message,
       });
     } catch (error) {
-      return next(new ErrorHandler(error.message, 500));
+      return next(new ErrorHandler(error.message, error.statuscode || 500));
     }
   })
 );
@@ -49,8 +54,11 @@ router.post(
 // Get all messages with conversation ID
 router.get(
   "/get-all-messages/:id",
+  isUserOrSeller,
   catchAsyncError(async (req, res, next) => {
     try {
+      await findOwnChat(req, req.params.id);
+
       const messages = await Messages.find({
         conversationId: req.params.id,
       });
@@ -60,7 +68,7 @@ router.get(
         messages,
       });
     } catch (error) {
-      return next(new ErrorHandler(error.message, 500));
+      return next(new ErrorHandler(error.message, error.statuscode || 500));
     }
   })
 );

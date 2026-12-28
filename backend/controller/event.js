@@ -5,6 +5,7 @@ const Event = require("../model/event");
 const ErrorHandler = require("../utils/ErrorHandler");
 const cloudinary = require("../config/cloudinary");
 const { isSeller, isAuthenticated, isAdmin } = require("../middleware/auth");
+const { publicItem, publicShop } = require("../utils/publicFields");
 
 // Create a new event
 router.post(
@@ -38,7 +39,7 @@ router.post(
       ...req.body,
       images: imageData,
       shopId: String(shop._id),
-      shop,
+      shop: publicShop(shop),
     };
 
     const event = await Event.create(eventData);
@@ -66,7 +67,7 @@ router.get(
 
     res.status(200).json({
       success: true,
-      events,
+      events: events.map(publicItem),
     });
   })
 );
@@ -118,7 +119,7 @@ router.get(
     const events = await Event.find();
     res.status(200).json({
       success: true,
-      events,
+      events: events.map(publicItem),
     });
   })
 );

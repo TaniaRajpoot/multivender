@@ -6,6 +6,7 @@ const catchAsyncErrors = require('../middleware/catchAsyncErrors');
 const cloudinary = require('../config/cloudinary');
 const { isSeller ,isAuthenticated,isAdmin} = require("../middleware/auth");
 const Order = require('../model/order');
+const { publicItem, publicShop, publicUser } = require('../utils/publicFields');
 
 // Create a new product
 router.post('/create-product', isSeller, catchAsyncErrors(async (req, res, next) => { 
@@ -37,7 +38,7 @@ router.post('/create-product', isSeller, catchAsyncErrors(async (req, res, next)
         ...req.body,
         images: imageData,
         shopId: shop._id,
-        shop: shop,
+        shop: publicShop(shop),
     };
 
 
@@ -59,7 +60,7 @@ router.get('/get-all-products-shop/:id', catchAsyncErrors(async (req, res, next)
     
     res.status(200).json({
         success: true,
-        products,
+        products: products.map(publicItem),
     });
 }));
 
@@ -104,7 +105,7 @@ router.get('/get-all-products', catchAsyncErrors(async (req, res, next) => {
     
     res.status(200).json({
         success: true,
-        products,
+        products: products.map(publicItem),
     });
 }));
 
@@ -114,7 +115,8 @@ router.put(
   isAuthenticated,
   catchAsyncErrors(async (req, res, next) => { 
     try {
-      const { user, rating, comment, productId, orderId } = req.body;
+      const { rating, comment, productId, orderId } = req.body;
+      const user = { ...publicUser(req.user), _id: req.user._id.toString() };
       
       const product = await Product.findById(productId);
       

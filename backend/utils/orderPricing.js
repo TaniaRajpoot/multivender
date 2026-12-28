@@ -4,6 +4,7 @@ const Product = require("../model/product");
 const Event = require("../model/event");
 const CouponCode = require("../model/couponsCode");
 const ErrorHandler = require("./ErrorHandler");
+const { publicItem } = require("./publicFields");
 
 // Keep in step with the shipping rate shown in Checkout.jsx
 const SHIPPING_RATE = 0.1;
@@ -47,7 +48,7 @@ async function loadItems(cart) {
     if (doc.stock < wanted.get(id)) {
       throw new ErrorHandler(`Insufficient stock for ${doc.name}`, 400);
     }
-    return { ...plain(doc), qty };
+    return { ...plain(publicItem(doc)), qty };
   });
 }
 

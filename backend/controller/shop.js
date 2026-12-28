@@ -9,6 +9,7 @@ const Shop = require("../model/shop");
 const catchAsyncErrors = require("../middleware/catchAsyncErrors");
 const cloudinary = require("../config/cloudinary"); // ✅ Fixed: use config file
 const { sealPassword, openPassword } = require("../utils/sealPassword");
+const { publicShop } = require("../utils/publicFields");
 
 //create Shop
 router.post("/create-shop", async (req, res, next) => {
@@ -189,7 +190,7 @@ router.get(
       }
       res.status(200).json({
         success: true,
-        shop,
+        shop: publicShop(shop),
       });
     } catch (error) {
       return next(new ErrorHandler(error.message, 500));

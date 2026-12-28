@@ -9,6 +9,7 @@ const sendToken = require("../utils/jwtToken");
 const { isAuthenticated,isAdmin } = require("../middleware/auth");
 const cloudinary = require("../config/cloudinary");
 const { sealPassword, openPassword } = require("../utils/sealPassword");
+const { publicUser } = require("../utils/publicFields");
 
 // ---------------- CREATE USER ----------------
 router.post("/create-user", async (req, res, next) => {
@@ -363,7 +364,7 @@ router.get(
       const user = await User.findById(req.params.id);
       res.status(201).json({
         success: true,
-        user,
+        user: publicUser(user),
       });
     } catch (error) {
       return next(new ErrorHandler(error.message, 500));

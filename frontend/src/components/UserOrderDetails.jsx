@@ -31,7 +31,7 @@ const UserOrderDetails = () => {
     try {
       await axios.put(
         `${server}/product/create-new-review`,
-        { user, rating, comment, productId: selectedItem?._id, orderId: id },
+        { rating, comment, productId: selectedItem?._id, orderId: id },
         { withCredentials: true }
       );
       toast.success("Review submitted");

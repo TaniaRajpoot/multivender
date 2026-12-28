@@ -5,6 +5,10 @@ const express = require("express");
 const { isSeller, isAuthenticated, isAdmin } = require("../middleware/auth");
 const Withdraw = require("../model/withdraw");
 const sendMail = require("../utils/sendMail");
+const { changeBalance, takeFromBalance, cents } = require("../utils/balance");
+
+// Keep in step with WithdrawMoney.jsx
+const MIN_WITHDRAW = 50;
 
 const router = express.Router();
 
@@ -14,20 +18,25 @@ router.post(
   isSeller,
   catchAsyncErrors(async (req, res, next) => {
     try {
-      const { amount } = req.body;
+      const amount = cents(req.body.amount);
 
-      const data = {
-        seller: req.seller,
-        amount,
-      };
+      if (typeof req.body.amount !== "number" || !(amount >= MIN_WITHDRAW)) {
+        return next(new ErrorHandler(`Withdrawal amount must be at least $${MIN_WITHDRAW}`, 400));
+      }
 
-      // Create withdraw request first
-      const withdraw = await Withdraw.create(data);
+      // Take the money first. This fails if the balance is too low.
+      const shop = await takeFromBalance(req.seller._id, amount);
+      if (!shop) {
+        return next(new ErrorHandler("The amount is greater than your available balance", 400));
+      }
 
-      // Update shop balance
-      const shop = await Shop.findById(req.seller._id);
-      shop.availableBalance = shop.availableBalance - amount;
-      await shop.save();
+      let withdraw;
+      try {
+        withdraw = await Withdraw.create({ seller: shop, amount });
+      } catch (error) {
+        await changeBalance(req.seller._id, amount); // give it back
+        throw error;
+      }
 
       // Send email (don't block the response if email fails)
       try {
