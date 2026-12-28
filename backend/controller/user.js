@@ -13,8 +13,7 @@ const cloudinary = require("../config/cloudinary");
 router.post("/create-user", async (req, res, next) => {
   try {
     const { name, email, password, avatar } = req.body;
-    console.log(req.body);
-    
+
     if (!name || !email || !password) {
       return next(new ErrorHandler("All fields are required", 400));
     }
@@ -152,7 +151,6 @@ router.get(
   catchAsyncErrors(async (req, res, next) => {
     try {
       const user = await User.findById(req.user.id);
-      console.log(user);
 
       if (!user) {
         return next(new ErrorHandler("User doesn't Exist! ", 400));

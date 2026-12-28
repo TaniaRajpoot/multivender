@@ -32,7 +32,7 @@ const Checkout = () => {
       toast.error("Please Choose Your Delivery Address!");
     } else {
       const shippingAddress = { address1, address2, zipCode, country, state, city };
-      const orderData = { cart, totalPrice, subTotalPrice, shipping, discountPrice, shippingAddress, user };
+      const orderData = { cart, totalPrice, subTotalPrice, shipping, discountPrice, couponCode: couponCodeData?.name, shippingAddress, user };
       localStorage.setItem("latestOrder", JSON.stringify(orderData));
       navigate("/payment");
     }

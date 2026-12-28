@@ -7,7 +7,15 @@ const Order = require("../model/order");
 const Product = require("../model/product");
 const Shop = require("../model/shop");
 const Event = require("../model/event");
+const UsedPayment = require("../model/usedPayment");
+const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
 const { isAuthenticated, isAdmin, isSeller } = require("../middleware/auth");
+const {
+  priceCart,
+  checkShownPrice,
+  splitCents,
+  cartFingerprint,
+} = require("../utils/orderPricing");
 
 async function updateInventoryOnPurchase(id, qty) {
   const product = await Product.findById(id);
@@ -52,37 +60,69 @@ async function restoreInventoryOnRefund(id, qty) {
   }
 }
 
+// Asks Stripe if a card payment is real, complete and made for this cart
+async function getCardPayment(paymentId, cart) {
+  let payment;
+  try {
+    payment = await stripe.paymentIntents.retrieve(String(paymentId || ""));
+  } catch (error) {
+    // Only "no such payment" is the shopper's problem; anything else can be retried
+    if (error.type !== "StripeInvalidRequestError") throw error;
+    throw new ErrorHandler("We could not find this payment", 400);
+  }
+  if (payment.status !== "succeeded") {
+    throw new ErrorHandler("This payment is not complete", 402);
+  }
+  if (payment.metadata.cart !== cartFingerprint(cart)) {
+    throw new ErrorHandler("This payment was made for a different cart", 400);
+  }
+  return payment;
+}
+
 //create Order (User)
 router.post(
   "/create-order",
   catchAsyncError(async (req, res, next) => {
+    let claimedPayment = null;
+    const orders = [];
     try {
-      const { cart, shippingAddress, user, totalPrice, paymentInfo } = req.body;
+      const { cart, couponCode, shippingAddress, user, totalPrice } = req.body;
+      const isCash = req.body.paymentInfo?.type === "Cash On Delivery";
 
-      for (const item of cart) {
+      const priced = await priceCart(cart, couponCode, !isCash);
+      let totalCents = priced.totalCents;
+      let paymentInfo = { type: "Cash On Delivery" };
+
+      if (isCash) {
+        checkShownPrice(priced, cart, totalPrice);
+      } else {
+        const payment = await getCardPayment(req.body.paymentInfo?.id, cart);
+        totalCents = payment.amount_received;
+        paymentInfo = { id: payment.id, status: payment.status, type: "Credit Card" };
+
+        // Fails if this payment has already become an order
+        try {
+          await UsedPayment.create({ _id: payment.id });
+        } catch (error) {
+          if (error.code !== 11000) throw error;
+          throw new ErrorHandler("This payment has already been used", 409);
+        }
+        claimedPayment = payment.id;
+      }
+
+      for (const item of priced.items) {
         await updateInventoryOnPurchase(item._id, item.qty);
       }
 
-      //   group cart items by shopId
-      const shopItemsMap = new Map();
+      // create an order for each shop, with that shop's part of the total
+      const amounts = splitCents(totalCents, priced.shops.map((shop) => shop.share));
 
-      for (const item of cart) {
-        const shopId = item.shopId;
-        if (!shopItemsMap.has(shopId)) {
-          shopItemsMap.set(shopId, []);
-        }
-        shopItemsMap.get(shopId).push(item);
-      }
-
-      // create an order for each shop
-      const orders = [];
-
-      for (const [shopId, items] of shopItemsMap) {
+      for (const [i, shop] of priced.shops.entries()) {
         const order = await Order.create({
-          cart: items,
+          cart: shop.items,
           shippingAddress,
           user,
-          totalPrice,
+          totalPrice: amounts[i] / 100,
           paymentInfo,
         });
         orders.push(order);
@@ -92,7 +132,11 @@ router.post(
         orders,
       });
     } catch (error) {
-      return next(new ErrorHandler(error.message, 500));
+      // No order was made, so let the shopper try again with the same payment
+      if (claimedPayment && orders.length === 0) {
+        await UsedPayment.deleteOne({ _id: claimedPayment });
+      }
+      return next(new ErrorHandler(error.message, error.statuscode || 500));
     }
   })
 );

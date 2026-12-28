@@ -31,13 +31,17 @@ const Payment = () => {
     }
   }, [navigate]);
 
-  const paymentData = { amount: Math.round(orderData?.totalPrice * 100) };
+  // The server works out the price itself and checks it against the total shown here
+  const paymentData = {
+    cart: orderData?.cart,
+    couponCode: orderData?.couponCode,
+    totalPrice: orderData?.totalPrice,
+  };
 
   const order = {
-    cart: orderData?.cart,
+    ...paymentData,
     shippingAddress: orderData?.shippingAddress,
     user: user,
-    totalPrice: orderData?.totalPrice,
   };
 
   const paymentHandler = async (e) => {
