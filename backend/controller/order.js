@@ -144,8 +144,13 @@ router.post(
 //Get All Orders (User)
 router.get(
   "/get-all-orders/:userId",
+  isAuthenticated,
   catchAsyncError(async (req, res, next) => {
     try {
+      if (req.params.userId !== String(req.user._id)) {
+        return next(new ErrorHandler("You can only see your own orders", 403));
+      }
+
       const orders = await Order.find({ "user._id": req.params.userId }).sort({
         createdAt: -1,
       });
@@ -165,9 +170,14 @@ router.get(
 //get all orders (Seller)
 router.get(
   `/get-seller-all-orders/:shopId`,
+  isSeller,
   catchAsyncError(async (req, res, next) => {
     try {
       const shopId = req.params.shopId;
+      if (shopId !== String(req.seller._id)) {
+        return next(new ErrorHandler("You can only see your own shop's orders", 403));
+      }
+
       const shopFilters = [{ "cart.shopId": shopId }];
       if (mongoose.Types.ObjectId.isValid(shopId)) {
         shopFilters.push({ "cart.shopId": new mongoose.Types.ObjectId(shopId) });
@@ -235,9 +245,10 @@ router.put(
   })
 );
 
-// give a refund (user)
+// ask for a refund (user)
 router.put(
   "/order-refund/:id",
+  isAuthenticated,
   catchAsyncError(async (req, res, next) => {
     try {
       const order = await Order.findById(req.params.id);
@@ -246,7 +257,15 @@ router.put(
         return next(new ErrorHandler("Order not found", 400));
       }
 
-      order.status = req.body.status;
+      if (String(order.user._id) !== String(req.user._id)) {
+        return next(new ErrorHandler("You can only ask for a refund on your own orders", 403));
+      }
+
+      if (order.status !== "Delivered") {
+        return next(new ErrorHandler("Only delivered orders can be refunded", 400));
+      }
+
+      order.status = "Processing refund";
       await order.save({ validateBeforeSave: false });
 
       res.status(200).json({

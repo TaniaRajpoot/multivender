@@ -8,6 +8,7 @@ const ErrorHandler = require("../utils/ErrorHandler");
 const Shop = require("../model/shop");
 const catchAsyncErrors = require("../middleware/catchAsyncErrors");
 const cloudinary = require("../config/cloudinary"); // ✅ Fixed: use config file
+const { sealPassword, openPassword } = require("../utils/sealPassword");
 
 //create Shop
 router.post("/create-shop", async (req, res, next) => {
@@ -26,7 +27,7 @@ router.post("/create-shop", async (req, res, next) => {
     const seller = {
       name,
       email,
-      password,
+      sealedPassword: sealPassword(password),
       address,
       zipCode,
       phoneNumber,
@@ -80,12 +81,13 @@ router.post(
       const {
         name,
         email,
-        password,
+        sealedPassword,
         avatar,
         zipCode,
         address,
         phoneNumber,
       } = newSeller;
+      const password = openPassword(sealedPassword);
 
       let seller = await Shop.findOne({ email });
 
@@ -105,7 +107,7 @@ router.post(
 
       sendShopToken(seller, 201, res);
     } catch (error) {
-      return next(new ErrorHandler(error.message, 500));
+      return next(new ErrorHandler(error.message, error.statuscode || 500));
     }
   })
 );

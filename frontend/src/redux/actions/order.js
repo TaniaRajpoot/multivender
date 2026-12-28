@@ -7,7 +7,8 @@ export const getAllOrdersOfUser = (userId) => async (dispatch) => {
       isLoading: true,
     });
     const { data } = await axios.get(
-      `${server}/order/get-all-orders/${userId}`
+      `${server}/order/get-all-orders/${userId}`,
+      { withCredentials: true }
     );
     dispatch({
       type: "getAllOrdersUserSuccess",
@@ -28,7 +29,8 @@ export const getAllOrdersOfShop = (SellerId) => async (dispatch) => {
       isLoading: true,
     });
     const { data } = await axios.get(
-      `${server}/order/get-seller-all-orders/${SellerId}`
+      `${server}/order/get-seller-all-orders/${SellerId}`,
+      { withCredentials: true }
     );
     dispatch({
       type: "getAllOrdersSellerSuccess",

@@ -46,7 +46,7 @@ const UserOrderDetails = () => {
 
   const refundHandler = async () => {
     try {
-      await axios.put(`${server}/order/order-refund/${id}`, { status: "Processing refund" });
+      await axios.put(`${server}/order/order-refund/${id}`, {}, { withCredentials: true });
       toast.success("Refund request sent");
       dispatch(getAllOrdersOfUser(user._id));
     } catch {

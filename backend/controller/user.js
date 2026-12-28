@@ -8,6 +8,7 @@ const sendMail = require("../utils/sendMail");
 const sendToken = require("../utils/jwtToken");
 const { isAuthenticated,isAdmin } = require("../middleware/auth");
 const cloudinary = require("../config/cloudinary");
+const { sealPassword, openPassword } = require("../utils/sealPassword");
 
 // ---------------- CREATE USER ----------------
 router.post("/create-user", async (req, res, next) => {
@@ -42,7 +43,7 @@ router.post("/create-user", async (req, res, next) => {
     const tempUser = {
       name,
       email,
-      password,
+      sealedPassword: sealPassword(password),
       avatar: avatarData,
     };
 
@@ -90,7 +91,8 @@ router.post(
         return next(new ErrorHandler("Invalid token", 400));
       }
 
-      const { name, email, password, avatar } = newUser;
+      const { name, email, sealedPassword, avatar } = newUser;
+      const password = openPassword(sealedPassword);
 
       // Check if user already exists
       let user = await User.findOne({ email });
@@ -108,7 +110,7 @@ router.post(
 
       sendToken(createdUser, 201, res);
     } catch (error) {
-      return next(new ErrorHandler(error.message, 500));
+      return next(new ErrorHandler(error.message, error.statuscode || 500));
     }
   })
 );
