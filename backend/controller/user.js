@@ -8,13 +8,14 @@ const sendMail = require("../utils/sendMail");
 const sendToken = require("../utils/jwtToken");
 const { isAuthenticated,isAdmin } = require("../middleware/auth");
 const cloudinary = require("../config/cloudinary");
+const { sealPassword, openPassword } = require("../utils/sealPassword");
+const { publicUser } = require("../utils/publicFields");
 
 // ---------------- CREATE USER ----------------
 router.post("/create-user", async (req, res, next) => {
   try {
     const { name, email, password, avatar } = req.body;
-    console.log(req.body);
-    
+
     if (!name || !email || !password) {
       return next(new ErrorHandler("All fields are required", 400));
     }
@@ -43,7 +44,7 @@ router.post("/create-user", async (req, res, next) => {
     const tempUser = {
       name,
       email,
-      password,
+      sealedPassword: sealPassword(password),
       avatar: avatarData,
     };
 
@@ -91,7 +92,8 @@ router.post(
         return next(new ErrorHandler("Invalid token", 400));
       }
 
-      const { name, email, password, avatar } = newUser;
+      const { name, email, sealedPassword, avatar } = newUser;
+      const password = openPassword(sealedPassword);
 
       // Check if user already exists
       let user = await User.findOne({ email });
@@ -109,7 +111,7 @@ router.post(
 
       sendToken(createdUser, 201, res);
     } catch (error) {
-      return next(new ErrorHandler(error.message, 500));
+      return next(new ErrorHandler(error.message, error.statuscode || 500));
     }
   })
 );
@@ -152,7 +154,6 @@ router.get(
   catchAsyncErrors(async (req, res, next) => {
     try {
       const user = await User.findById(req.user.id);
-      console.log(user);
 
       if (!user) {
         return next(new ErrorHandler("User doesn't Exist! ", 400));
@@ -363,7 +364,7 @@ router.get(
       const user = await User.findById(req.params.id);
       res.status(201).json({
         success: true,
-        user,
+        user: publicUser(user),
       });
     } catch (error) {
       return next(new ErrorHandler(error.message, 500));

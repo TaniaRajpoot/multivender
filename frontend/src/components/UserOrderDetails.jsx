@@ -31,7 +31,7 @@ const UserOrderDetails = () => {
     try {
       await axios.put(
         `${server}/product/create-new-review`,
-        { user, rating, comment, productId: selectedItem?._id, orderId: id },
+        { rating, comment, productId: selectedItem?._id, orderId: id },
         { withCredentials: true }
       );
       toast.success("Review submitted");
@@ -46,7 +46,7 @@ const UserOrderDetails = () => {
 
   const refundHandler = async () => {
     try {
-      await axios.put(`${server}/order/order-refund/${id}`, { status: "Processing refund" });
+      await axios.put(`${server}/order/order-refund/${id}`, {}, { withCredentials: true });
       toast.success("Refund request sent");
       dispatch(getAllOrdersOfUser(user._id));
     } catch {

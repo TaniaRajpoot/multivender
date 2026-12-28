@@ -5,13 +5,10 @@ import { useNavigate } from "react-router-dom";
 import { AiOutlineSend } from "react-icons/ai";
 import { TfiGallery } from "react-icons/tfi";
 import { format } from "timeago.js";
-import socketIO from "socket.io-client";
-import { server, socket_server } from "../../server";
+import { server } from "../../server";
+import { openChatSocket } from "../../utils/chatSocket";
 import { BsArrowLeft } from "react-icons/bs";
 import { ui } from "../../styles/theme";
-
-const ENDPOINT = socket_server;
-const socket = socketIO(ENDPOINT, { transports: ["websocket"] });
 
 const DashboardMessages = () => {
   const { seller, isLoading } = useSelector((state) => state.seller);
@@ -26,8 +23,15 @@ const DashboardMessages = () => {
   const [images, setImages] = useState(null);
   const [open, setOpen] = useState(false);
   const scrollRef = useRef(null);
+  const socketRef = useRef(null);
 
   useEffect(() => {
+    if (!seller?._id) return;
+    const socket = openChatSocket(seller._id);
+    socketRef.current = socket;
+
+    socket.on("getUsers", (data) => setOnlineUsers(data));
+
     socket.on("getMessage", (data) => {
       setArrivalMessage({
         sender: data.senderId,
@@ -46,7 +50,12 @@ const DashboardMessages = () => {
         )
       );
     });
-  }, []);
+
+    return () => {
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, [seller?._id]);
 
   useEffect(() => {
     if (arrivalMessage && currentChat?.members.includes(arrivalMessage.sender)) {
@@ -63,13 +72,6 @@ const DashboardMessages = () => {
       } catch (error) { }
     };
     getConversations();
-  }, [seller]);
-
-  useEffect(() => {
-    if (seller?._id) {
-      socket.emit("addUser", seller._id);
-      socket.on("getUsers", (data) => setOnlineUsers(data));
-    }
   }, [seller]);
 
   const onlineCheck = (chat) => {
@@ -95,7 +97,7 @@ const DashboardMessages = () => {
     const getMessages = async () => {
       if (!currentChat?._id) return;
       try {
-        const res = await axios.get(`${server}/messages/get-all-messages/${currentChat._id}`);
+        const res = await axios.get(`${server}/messages/get-all-messages/${currentChat._id}`, { withCredentials: true });
         setMessages(res.data.messages);
       } catch (error) { }
     };
@@ -107,12 +109,6 @@ const DashboardMessages = () => {
     if (!newMessage.trim() && !images) return;
 
     const receiverId = currentChat.members.find((m) => m !== seller._id);
-    socket.emit("sendMessage", {
-      senderId: seller._id,
-      receiverId,
-      text: newMessage,
-      images: images || null,
-    });
 
     try {
       const res = await axios.post(`${server}/messages/create-new-message`, {
@@ -120,8 +116,13 @@ const DashboardMessages = () => {
         text: newMessage,
         conversationId: currentChat._id,
         images: images || null,
-      });
+      }, { withCredentials: true });
       setMessages([...messages, res.data.message]);
+      socketRef.current?.emit("sendMessage", {
+        receiverId,
+        text: newMessage,
+        images: res.data.message.images || null,
+      });
       setNewMessage("");
       setImages(null);
 
@@ -129,8 +130,8 @@ const DashboardMessages = () => {
       await axios.put(`${server}/conversation/update-last-message/${currentChat._id}`, {
         lastMessage: lastMsg,
         lastMessageId: seller._id,
-      });
-      socket.emit("updateLastMessage", { lastMessage: lastMsg, lastMessageId: seller._id });
+      }, { withCredentials: true });
+      socketRef.current?.emit("updateLastMessage", { receiverId, lastMessage: lastMsg });
       setConversations((prev) =>
         prev.map((conv) => (conv._id === currentChat._id ? { ...conv, lastMessage: lastMsg, lastMessageId: seller._id } : conv))
       );

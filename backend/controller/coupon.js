@@ -70,11 +70,18 @@ router.delete(
   isSeller,
   catchAsyncError(async (req, res, next) => {
     try {
-      const couponCode = await CouponCode.findByIdAndDelete(req.params.id);
+      const couponCode = await CouponCode.findById(req.params.id);
 
       if (!couponCode) {
         return next(new ErrorHandler("Coupon code doesn't exist!", 400));
       }
+
+      const shopId = couponCode.shopId || couponCode.shop?._id || couponCode.shop;
+      if (String(shopId) !== String(req.seller._id)) {
+        return next(new ErrorHandler("You can only delete your own coupon codes", 403));
+      }
+
+      await couponCode.deleteOne();
 
       res.status(200).json({
         success: true,

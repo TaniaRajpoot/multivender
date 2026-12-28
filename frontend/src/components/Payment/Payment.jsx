@@ -31,19 +31,22 @@ const Payment = () => {
     }
   }, [navigate]);
 
-  const paymentData = { amount: Math.round(orderData?.totalPrice * 100) };
+  // The server works out the price itself and checks it against the total shown here
+  const paymentData = {
+    cart: orderData?.cart,
+    couponCode: orderData?.couponCode,
+    totalPrice: orderData?.totalPrice,
+  };
 
   const order = {
-    cart: orderData?.cart,
+    ...paymentData,
     shippingAddress: orderData?.shippingAddress,
-    user: user,
-    totalPrice: orderData?.totalPrice,
   };
 
   const paymentHandler = async (e) => {
     e.preventDefault();
     try {
-      const config = { headers: { "Content-Type": "application/json" } };
+      const config = { headers: { "Content-Type": "application/json" }, withCredentials: true };
       const { data } = await axios.post(`${server}/payment/process`, paymentData, config);
       const client_secret = data?.client_secret;
 
@@ -77,7 +80,7 @@ const Payment = () => {
 
   const cashOnDeliveryHandler = async (e) => {
     e.preventDefault();
-    const config = { headers: { "Content-Type": "application/json" } };
+    const config = { headers: { "Content-Type": "application/json" }, withCredentials: true };
     const orderWithPayment = { ...order, paymentInfo: { type: "Cash On Delivery" } };
     try {
       await axios.post(`${server}/order/create-order`, orderWithPayment, config);

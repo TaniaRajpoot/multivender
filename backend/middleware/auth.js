@@ -14,6 +14,29 @@ exports.isAuthenticated = catchAsyncErrors(async (req, res, next) => {
   const decoded = jwt.verify(token, process.env.JWT_SECRET_KEY);
   req.user = await User.findById(decoded.id);
 
+  if (!req.user) {
+    return next(new ErrorHandler("please login to continue", 401));
+  }
+
+  next();
+});
+
+// For chat, which customers and sellers both use. One browser can be logged in
+// as both, so this collects every id the person has proved is theirs.
+exports.isUserOrSeller = catchAsyncErrors(async (req, res, next) => {
+  const ids = [req.cookies.token, req.cookies.seller_token].flatMap((token) => {
+    try {
+      return token ? [String(jwt.verify(token, process.env.JWT_SECRET_KEY).id)] : [];
+    } catch {
+      return []; // an old login must not block the other one
+    }
+  });
+
+  if (ids.length === 0) {
+    return next(new ErrorHandler("please login to continue", 401));
+  }
+
+  req.accountIds = ids;
   next();
 });
 

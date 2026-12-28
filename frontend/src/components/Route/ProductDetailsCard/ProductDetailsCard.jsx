@@ -47,14 +47,12 @@ const ProductCardDetails = ({ setOpen, data, isEvent }) => {
   };
 
   const navigate = useNavigate();
-  const { user, isAuthenticated } = useSelector((state) => state.user);
+  const { isAuthenticated } = useSelector((state) => state.user);
 
   const handleMessageSubmit = async () => {
     if (isAuthenticated) {
-      const groupTitle = data.shop._id + user._id;
-      const userId = user._id;
       const sellerId = data.shop._id;
-      axios.post(`${server}/conversation/create-new-converation`, { groupTitle, userId, sellerId })
+      axios.post(`${server}/conversation/create-new-converation`, { sellerId }, { withCredentials: true })
         .then((res) => { navigate(`/inbox?/${res.data.conversation._id}`); })
         .catch((error) => { toast.error(error.response?.data?.message || "Failed to create conversation"); });
     } else {

@@ -1,17 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import Header from "../components/Layout/Header";
 import { useSelector } from "react-redux";
-import socketIO from "socket.io-client";
 import { format } from "timeago.js";
-import { server, socket_server } from "../server";
+import { server } from "../server";
+import { openChatSocket } from "../utils/chatSocket";
 import axios from "axios";
 import { useNavigate, useLocation } from "react-router-dom";
 import { AiOutlineSend, AiOutlinePaperClip } from "react-icons/ai";
 import { BsArrowLeft } from "react-icons/bs";
 import { ui } from "../styles/theme";
-
-const ENDPOINT = socket_server;
-const socketId = socketIO(ENDPOINT, { transports: ["websocket"] });
 
 const UserInboxPage = () => {
   const { user } = useSelector((state) => state.user);
@@ -26,6 +23,7 @@ const UserInboxPage = () => {
   const [images, setImages] = useState(null);
   const [open, setOpen] = useState(false);
   const scrollRef = useRef(null);
+  const socketRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -43,7 +41,13 @@ const UserInboxPage = () => {
   }, [conversations, location.search]);
 
   useEffect(() => {
-    socketId.on("getMessage", (data) => {
+    if (!user?._id) return;
+    const socket = openChatSocket(user._id);
+    socketRef.current = socket;
+
+    socket.on("getUsers", (data) => setOnlineUsers(data));
+
+    socket.on("getMessage", (data) => {
       setArrivalMessage({
         sender: data.senderId,
         text: data.text,
@@ -52,7 +56,7 @@ const UserInboxPage = () => {
       });
     });
 
-    socketId.on("getLastMessage", ({ lastMessage, lastMessageId }) => {
+    socket.on("getLastMessage", ({ lastMessage, lastMessageId }) => {
       setConversations((prev) =>
         prev.map((conv) =>
           conv.members.includes(lastMessageId)
@@ -61,7 +65,12 @@ const UserInboxPage = () => {
         )
       );
     });
-  }, []);
+
+    return () => {
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, [user?._id]);
 
   useEffect(() => {
     if (arrivalMessage && currentChat?.members.includes(arrivalMessage.sender)) {
@@ -81,13 +90,6 @@ const UserInboxPage = () => {
       }
     };
     if (user) getConversation();
-  }, [user]);
-
-  useEffect(() => {
-    if (user) {
-      socketId.emit("addUser", user._id);
-      socketId.on("getUsers", (data) => setOnlineUsers(data));
-    }
   }, [user]);
 
   const onlineCheck = (chat) => {
@@ -113,7 +115,7 @@ const UserInboxPage = () => {
     const getMessage = async () => {
       if (!currentChat) return;
       try {
-        const response = await axios.get(`${server}/messages/get-all-messages/${currentChat._id}`);
+        const response = await axios.get(`${server}/messages/get-all-messages/${currentChat._id}`, { withCredentials: true });
         setMessages(response.data.messages);
       } catch (error) {
         console.log(error);
@@ -127,12 +129,6 @@ const UserInboxPage = () => {
     if (!newMessage.trim() && !images) return;
 
     const receiverId = currentChat.members.find((m) => m !== user._id);
-    socketId.emit("sendMessage", {
-      senderId: user._id,
-      receiverId,
-      text: newMessage,
-      images: images || null,
-    });
 
     try {
       const res = await axios.post(`${server}/messages/create-new-message`, {
@@ -140,8 +136,13 @@ const UserInboxPage = () => {
         text: newMessage,
         conversationId: currentChat._id,
         images: images || null,
-      });
+      }, { withCredentials: true });
       setMessages([...messages, res.data.message]);
+      socketRef.current?.emit("sendMessage", {
+        receiverId,
+        text: newMessage,
+        images: res.data.message.images || null,
+      });
       setNewMessage("");
       setImages(null);
 
@@ -149,8 +150,8 @@ const UserInboxPage = () => {
       await axios.put(`${server}/conversation/update-last-message/${currentChat._id}`, {
         lastMessage: lastMsg,
         lastMessageId: user._id,
-      });
-      socketId.emit("updateLastMessage", { lastMessage: lastMsg, lastMessageId: user._id });
+      }, { withCredentials: true });
+      socketRef.current?.emit("updateLastMessage", { receiverId, lastMessage: lastMsg });
       setConversations((prev) =>
         prev.map((conv) => (conv._id === currentChat._id ? { ...conv, lastMessage: lastMsg, lastMessageId: user._id } : conv))
       );

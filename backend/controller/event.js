@@ -3,20 +3,18 @@ const router = express.Router();
 const catchAsyncErrors = require("../middleware/catchAsyncErrors");
 const Event = require("../model/event");
 const ErrorHandler = require("../utils/ErrorHandler");
-const Shop = require("../model/shop");
 const cloudinary = require("../config/cloudinary");
 const { isSeller, isAuthenticated, isAdmin } = require("../middleware/auth");
+const { publicItem, publicShop } = require("../utils/publicFields");
 
 // Create a new event
 router.post(
   "/create-event",
+  isSeller,
   catchAsyncErrors(async (req, res, next) => {
-    const { shopId, images } = req.body;
-    const shop = await Shop.findById(shopId);
-
-    if (!shop) {
-      return next(new ErrorHandler("Shop Id is Invalid", 400));
-    }
+    const { images } = req.body;
+    // Always the shop that is logged in, whatever shop id was sent
+    const shop = req.seller;
 
     if (!images || images.length === 0) {
       return next(new ErrorHandler("Please upload at least one image", 400));
@@ -40,7 +38,8 @@ router.post(
     const eventData = {
       ...req.body,
       images: imageData,
-      shop,
+      shopId: String(shop._id),
+      shop: publicShop(shop),
     };
 
     const event = await Event.create(eventData);
@@ -68,7 +67,7 @@ router.get(
 
     res.status(200).json({
       success: true,
-      events,
+      events: events.map(publicItem),
     });
   })
 );
@@ -76,12 +75,17 @@ router.get(
 // Delete event
 router.delete(
   "/delete-shop-event/:id",
+  isSeller,
   catchAsyncErrors(async (req, res, next) => {
     const eventId = req.params.id;
     const event = await Event.findById(eventId);
 
     if (!event) {
       return next(new ErrorHandler("Event not found", 404));
+    }
+
+    if (String(event.shopId) !== String(req.seller._id)) {
+      return next(new ErrorHandler("You can only delete your own events", 403));
     }
 
     // Delete images from Cloudinary
@@ -115,7 +119,7 @@ router.get(
     const events = await Event.find();
     res.status(200).json({
       success: true,
-      events,
+      events: events.map(publicItem),
     });
   })
 );

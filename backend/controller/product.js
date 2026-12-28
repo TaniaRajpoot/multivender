@@ -1,22 +1,18 @@
 const express = require('express');
 const router = express.Router();
 const Product = require('../model/product');
-const Shop = require('../model/shop');
 const ErrorHandler = require('../utils/ErrorHandler');
 const catchAsyncErrors = require('../middleware/catchAsyncErrors');
 const cloudinary = require('../config/cloudinary');
 const { isSeller ,isAuthenticated,isAdmin} = require("../middleware/auth");
 const Order = require('../model/order');
+const { publicItem, publicShop, publicUser } = require('../utils/publicFields');
 
 // Create a new product
-router.post('/create-product', catchAsyncErrors(async (req, res, next) => { 
-    const { shopId, images } = req.body;
-    const shop = await Shop.findById(shopId);
-    
-    
-    if (!shop) {
-        return next(new ErrorHandler("Shop Id is Invalid", 400));
-    }
+router.post('/create-product', isSeller, catchAsyncErrors(async (req, res, next) => { 
+    const { images } = req.body;
+    // Always the shop that is logged in, whatever shop id was sent
+    const shop = req.seller;
 
     if (!images || images.length === 0) {
         return next(new ErrorHandler("Please upload at least one image", 400));
@@ -41,8 +37,8 @@ router.post('/create-product', catchAsyncErrors(async (req, res, next) => {
     const productData = {
         ...req.body,
         images: imageData,
-        shopId: shopId,
-        shop: shop,
+        shopId: shop._id,
+        shop: publicShop(shop),
     };
 
 
@@ -64,17 +60,21 @@ router.get('/get-all-products-shop/:id', catchAsyncErrors(async (req, res, next)
     
     res.status(200).json({
         success: true,
-        products,
+        products: products.map(publicItem),
     });
 }));
 
 // Delete product
-router.delete('/delete-shop-product/:id', catchAsyncErrors(async (req, res, next) => {
+router.delete('/delete-shop-product/:id', isSeller, catchAsyncErrors(async (req, res, next) => {
     const productId = req.params.id;
     const product = await Product.findById(productId);
     
     if (!product) {
         return next(new ErrorHandler("Product not found", 404));
+    }
+
+    if (String(product.shopId) !== String(req.seller._id)) {
+        return next(new ErrorHandler("You can only delete your own products", 403));
     }
 
     // Delete images from Cloudinary
@@ -105,7 +105,7 @@ router.get('/get-all-products', catchAsyncErrors(async (req, res, next) => {
     
     res.status(200).json({
         success: true,
-        products,
+        products: products.map(publicItem),
     });
 }));
 
@@ -115,7 +115,8 @@ router.put(
   isAuthenticated,
   catchAsyncErrors(async (req, res, next) => { 
     try {
-      const { user, rating, comment, productId, orderId } = req.body;
+      const { rating, comment, productId, orderId } = req.body;
+      const user = { ...publicUser(req.user), _id: req.user._id.toString() };
       
       const product = await Product.findById(productId);
       

@@ -26,7 +26,7 @@ const ProductDetails = ({ data }) => {
   const isEvent = searchParams.get("isEvent");
   const navigate = useNavigate();
   const { cart } = useSelector((state) => state.cart);
-  const { user, isAuthenticated } = useSelector((state) => state.user);
+  const { isAuthenticated } = useSelector((state) => state.user);
   const { wishlist } = useSelector((state) => state.wishlist);
   const { products } = useSelector((state) => state.product);
   const [count, setCount] = useState(1);
@@ -91,10 +91,8 @@ const ProductDetails = ({ data }) => {
 
   const handleMessageSubmit = async () => {
     if (isAuthenticated) {
-      const groupTitle = data.shop._id + user._id;
-      const userId = user._id;
       const sellerId = data.shop._id;
-      axios.post(`${server}/conversation/create-new-converation`, { groupTitle, userId, sellerId })
+      axios.post(`${server}/conversation/create-new-converation`, { sellerId }, { withCredentials: true })
         .then((res) => { navigate(`/inbox?/${res.data.conversation._id}`); })
         .catch((error) => { toast.error(error.response?.data?.message || "Failed to create conversation"); });
     } else {
