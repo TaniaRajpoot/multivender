@@ -192,17 +192,19 @@ CLOUDINARY_API_SECRET=your_cloudinary_api_secret
 STRIPE_SECRET_KEY=sk_test_...
 STRIPE_API_KEY=pk_test_...
 FRONTEND_URL=http://localhost:5173
+CHAT_SECRET=a_long_random_value
 ```
 
 ### Frontend (`frontend/.env`)
 ```env
-VITE_SERVER_URL=http://localhost:8000/api/v2
-VITE_SOCKET_SERVER=http://localhost:4000
+VITE_BACKEND_URL=http://localhost:8000
+VITE_SOCKET_URL=http://localhost:4000
 ```
 
 ### Socket Server (`socket/.env`)
 ```env
 PORT=4000
+CHAT_SECRET=the_same_value_as_in_the_backend
 ```
 
 ---
@@ -250,10 +252,10 @@ Open `http://localhost:5173` in your browser to view the application.
 
 The dedicated `socket` server manages bidirectional real-time events for instant communication:
 
-- `addUser`: Maps `userId` to active WebSocket connection ID.
-- `sendMessage`: Forwards live message payloads directly to receiver's socket ID.
-- `messageSeen`: Updates read status flags asynchronously.
-- `updateLastMessage`: Syncs conversation list snippets across buyer and vendor inboxes.
+- Connecting needs a one-minute chat pass from `GET /api/v2/conversation/chat-token/:id`. The pass says who the person is.
+- `sendMessage`: Sends a live message to the receiver. The server fills in the sender.
+- `updateLastMessage`: Updates the preview in the receiver's chat list.
+- `getUsers`: Tells everyone who is connected which accounts are online.
 
 ---
 

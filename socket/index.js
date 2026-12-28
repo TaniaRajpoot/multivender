@@ -1,95 +1,85 @@
-const socketIO = require("socket.io");
-const app = require("express")();
-const http = require("http");
-const cors = require("cors");
-const server = http.createServer(app);
-const io = socketIO(server, {
-  cors: {
-    origin: "*",
-    methods: ["GET", "POST"]
-  }
-});
-app.use(cors({ origin: "*" }));
 require("dotenv").config({
   path: "./.env",
 });
+const app = require("express")();
+const http = require("http");
+const jwt = require("jsonwebtoken");
+const { Server } = require("socket.io");
+
+// Must be the same value as CHAT_SECRET in the backend
+const { CHAT_SECRET } = process.env;
+if (!CHAT_SECRET) {
+  console.error("CHAT_SECRET is missing. Set it to the same value as in the backend.");
+  process.exit(1);
+}
+
+const server = http.createServer(app);
+const io = new Server(server, {
+  cors: {
+    origin: "*",
+    methods: ["GET", "POST"],
+  },
+});
+
 app.get("/", (req, res) => {
-  res.send("Hello World!");
+  res.send("Chat server is running");
 });
-let users = [];
-const addUser = (userId, socketId) => {
-  !users.some((user) => user.userId === userId) && users.push({ userId, socketId });
-};
-const removerUser = (socketId) => {
-  users = users.filter((user) => user.socketId !== socketId);
-};
-const getUser = (reciverId) => {
-  return users.find((user) => user.userId === reciverId);
-};
-//Define a Message Object with a Seen PROP
-const createMessage = ({ senderId, reciverId, text, images }) => ({
-  senderId,
-  reciverId,
-  text,
-  images,
-  seen: false,
+
+// Nobody gets in without a chat pass from the backend. The pass says who they
+// are, so the browser can't claim to be someone else.
+io.use((socket, next) => {
+  try {
+    const pass = jwt.verify(socket.handshake.auth.token, CHAT_SECRET, {
+      algorithms: ["HS256"],
+      audience: "chat",
+    });
+    if (!pass.accountId) throw new Error("no account");
+    socket.data.accountId = String(pass.accountId);
+    next();
+  } catch {
+    next(new Error("please login to continue"));
+  }
 });
+
+// How many open tabs each person has
+const online = new Map();
+const sendOnline = () => {
+  io.emit("getUsers", [...online.keys()].map((userId) => ({ userId })));
+};
+
+const isId = (value) => typeof value === "string" && value.length > 0;
 
 io.on("connection", (socket) => {
-  //when connect
-  console.log("a user is connected!");
-  //take user and socket id for the User
-  socket.on("addUser", (userId) => {
-    addUser(userId, socket.id);
-    io.emit("getUsers", users);
+  const me = socket.data.accountId;
+
+  // Each person has a room of their own, so every tab gets their messages
+  socket.join(me);
+  online.set(me, (online.get(me) || 0) + 1);
+  sendOnline();
+
+  // Anything can be sent here, so check it before using it
+  socket.on("sendMessage", (data) => {
+    const { receiverId, text, images } = data || {};
+    if (!isId(receiverId)) return;
+    socket.to(receiverId).emit("getMessage", { senderId: me, text, images });
   });
-  //send and get Message
-  const messages = []; //object to track messages sent to each other
-  socket.on("sendMessage", ({ senderId, reciverId, text, images }) => {
-    const message = createMessage({ senderId, reciverId, text, images });
-    const user = getUser(reciverId);
-    if (!messages[reciverId]) {
-      messages[reciverId] = [message];
-    } else {
-      messages[reciverId].push(message);
-    }
-    //send the message to receiver
-    io.to(user?.socketId).emit("getMessage", message);
+
+  // Updates the preview in the other person's chat list
+  socket.on("updateLastMessage", (data) => {
+    const { receiverId, lastMessage } = data || {};
+    if (!isId(receiverId)) return;
+    socket.to(receiverId).emit("getLastMessage", { lastMessage, lastMessageId: me });
   });
-  socket.on("messageSeen", ({ senderId, reciverId, messageId }) => {
-    const user = getUser(senderId);
-    //update the seen falg for the message
-    if (messages[senderId]) {
-      const message = messages[senderId].find(
-        (message) => message.reciverId === reciverId && message.id === messageId
-      );
-      if (message) {
-        message.seen = true;
-        //send a message seen event to the Sender
-        io.to(user?.socketId).emit("messageSeen", {
-          senderId,
-          reciverId,
-          messageId,
-        });
-      }
-    }
-  });
-  //Update and get the last message
-  socket.on("updateLastMessage", ({ lastMessage, lastMessageId, conversationId }) => {
-    io.emit("getLastMessage", {
-      lastMessage,
-      lastMessageId,
-      conversationId,
-    });
-  });
-  //when socket will disconnected
+
   socket.on("disconnect", () => {
-    console.log(`a user is disconnected!`);
-    removerUser(socket.id);
-    io.emit("getUsers", users);
+    const tabs = online.get(me) - 1;
+    if (tabs > 0) online.set(me, tabs);
+    else online.delete(me);
+    sendOnline();
   });
 });
 
-server.listen(process.env.PORT || 4000, () => {
-  console.log(`Server is running on the PORT:${process.env.PORT || 4000}`);
+const PORT = process.env.PORT || 4000;
+server.listen(PORT, () => {
+  console.log(`Chat server is running on port ${PORT}`);
 });

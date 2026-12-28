@@ -1,10 +1,31 @@
 const express = require("express");
 const router = express.Router();
+const jwt = require("jsonwebtoken");
 const Conversation = require("../model/conversation");
 const ErrorHandler = require("../utils/ErrorHandler");
 const catchAsyncError = require("../middleware/catchAsyncErrors");
 const { isAuthenticated, isSeller, isUserOrSeller } = require("../middleware/auth");
 const { findOwnChat } = require("../utils/chat");
+// A one-minute pass for the live chat server. It is signed with its own secret,
+// so it can't be used to log in to the store.
+router.get(
+  "/chat-token/:id",
+  isUserOrSeller,
+  catchAsyncError(async (req, res, next) => {
+    if (!req.accountIds.includes(req.params.id)) {
+      return next(new ErrorHandler("You can only open your own chat", 403));
+    }
+    if (!process.env.CHAT_SECRET) {
+      return next(new ErrorHandler("Live chat is not set up", 503));
+    }
+
+    const token = jwt.sign({ accountId: req.params.id }, process.env.CHAT_SECRET, {
+      audience: "chat",
+      expiresIn: "1m",
+    });
+    res.status(200).json({ success: true, token });
+  })
+);
 //create a new convrsation
 router.post(
   "/create-new-converation",
